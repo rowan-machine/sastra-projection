@@ -11,6 +11,10 @@ const config: Config = {
       colors: {
         background: "var(--background)",
         foreground: "var(--foreground)",
+        navy: "#1e2a4a",
+        saffron: "#d97706",
+        parchment: "#faf6ee",
+        plum: "#7e22ce",
       },
     },
   },
