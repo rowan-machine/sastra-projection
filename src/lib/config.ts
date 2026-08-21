@@ -1,10 +1,10 @@
 export const NOTION_TOKEN = process.env.NOTION_TOKEN || "";
 
 export const NOTION_DATABASE_IDS = {
-  books: process.env.NOTION_BOOKS_DATABASE_ID || "",
-  progress: process.env.NOTION_PROGRESS_DATABASE_ID || "",
-  settings: process.env.NOTION_SETTINGS_DATABASE_ID || "",
-  sessions: process.env.NOTION_SESSIONS_DATABASE_ID || "",
+  books: process.env.NOTION_BOOKS_DATABASE_ID || process.env.NOTION_DB_BOOKS || "",
+  progress: process.env.NOTION_PROGRESS_DATABASE_ID || process.env.NOTION_DB_PROGRESS || "",
+  settings: process.env.NOTION_SETTINGS_DATABASE_ID || process.env.NOTION_DB_SETTINGS || "",
+  sessions: process.env.NOTION_SESSIONS_DATABASE_ID || process.env.NOTION_DB_SESSIONS || "",
 };
 
 export const USE_DEV_FIXTURE =

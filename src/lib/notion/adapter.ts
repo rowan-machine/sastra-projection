@@ -84,11 +84,58 @@ export function getPropertyMap(env?: string): NotionPropertyMap {
   }
 }
 
-export function getPageProperty(
-  page: any,
-  propertyName: string,
-): any {
-  const prop = page.properties?.[propertyName];
+const ALIASES: Record<string, string[]> = {
+  Title: ["Book Title", "Name", "Book"],
+  Status: ["State", "Book status", "Book Status"],
+  "Current Page": ["Page", "CurrentPage", "Current page", "Current"],
+  "Total Pages": ["Total", "TotalPages", "Total page", "Pages"],
+  Lane: ["Category", "Group", "Tag", "Book lane", "Target lane"],
+  "Queue Group": ["Queue", "Queue group", "Group"],
+  "Projection Order": ["Order", "Queue order", "Queue Order"],
+  Series: ["Book series", "Book Series", "Collection"],
+  "Volume/Canto Order": ["Volume", "Canto", "Volume order", "Canto order", "Volume Order", "Canto Order"],
+  Cover: ["Image", "Book cover", "Book Cover"],
+  "Started date": ["Started", "Started at", "Started At"],
+  "Completed date": ["Completed", "Completed at", "Completed At", "Finished"],
+  "Include in Projections": ["Project", "Include", "Include in projections"],
+  "Current location / chapter": ["Location", "Chapter", "Current location", "Current chapter"],
+  "Release group": ["Release", "Release group", "Release To"],
+  "Replacement group": ["Replacement", "Replacement group"],
+  "Snapshot Date": ["Date", "Snapshot date"],
+  "Captured At": ["Captured", "Captured at"],
+  Book: ["Book relation", "Book ID", "Book relation"],
+  "Book title": ["Book title", "Book Title"],
+  Source: ["Source"],
+  "Snapshot key": ["Snapshot key", "Key"],
+  "Time zone": ["Time zone", "Timezone", "Time Zone"],
+  "Cycle anchor date": ["Anchor", "Anchor date", "Cycle anchor"],
+  "ON-day count": ["ON days", "On days"],
+  "REST-day count": ["REST days", "Rest days"],
+  "Default weekend strategy": ["Weekend strategy", "Weekend"],
+  "BG review estimated effort": ["BG review", "Review hours"],
+  "Cold-start fallback rates": ["Fallback rates", "Fallbacks"],
+  "Cold-start study-integration shares": ["Integration shares", "Study integration"],
+  "Pace confidence thresholds": ["Confidence thresholds", "Thresholds"],
+  "Recency window": ["Recency"],
+  "Biography replacement strategy": ["Biography strategy"],
+  "Released-hour allocation rules": ["Release rules", "Released hour rules"],
+  "Lane and queue mappings": ["Lane mappings", "Queue mappings"],
+  "Weekly schedule blocks": ["Schedule blocks", "Weekly blocks"],
+  "Timer minutes": ["Minutes", "Duration", "Time", "Timer"],
+  "Page start": ["Page Start", "Start", "Start page", "Start Page"],
+  "Page end": ["Page End", "End", "End page", "End Page"],
+  "Page delta": ["Page Delta", "Delta", "Pages"],
+  "Session completed": ["Completed", "Done", "Full block", "Session completed"],
+  "Session type": ["Type", "Kind", "Method"],
+};
+
+export function getPageProperty(page: any, propertyName: string): any {
+  const names = [propertyName, ...(ALIASES[propertyName] || [])];
+  let prop: any;
+  for (const name of names) {
+    prop = page.properties?.[name];
+    if (prop) break;
+  }
   if (!prop) return undefined;
 
   switch (prop.type) {

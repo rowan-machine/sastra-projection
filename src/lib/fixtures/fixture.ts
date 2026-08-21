@@ -1,4 +1,4 @@
-import { Book, BookStatus, Lane, ProgressSnapshot, ProjectionSettings } from "../types";
+import { Book, BookStatus, Lane, ProgressSnapshot, ProjectionSettings, ReadingSession } from "../types";
 
 export const devFixtureBooks: Book[] = [
   {
@@ -225,6 +225,8 @@ export const devFixtureProgress: ProgressSnapshot[] = [
     key: "2026-08-20:bg",
   },
 ];
+
+export const devFixtureSessions: ReadingSession[] = [];
 
 export const defaultSettings: ProjectionSettings = {
   timeZone: "America/Chicago",

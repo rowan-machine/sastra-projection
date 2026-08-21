@@ -4,7 +4,7 @@ import { getPageProperty, getPropertyMap } from "./adapter";
 import { NOTION_DATABASE_IDS } from "../config";
 import { devFixtureBooks } from "../fixtures/fixture";
 
-function normalizeLane(value: string): Lane {
+export function normalizeLane(value: string): Lane {
   const known: Record<string, Lane> = {
     Foundation: "Foundation",
     "Caitanya-caritāmṛta": "Caitanya-caritāmṛta",
@@ -17,9 +17,10 @@ function normalizeLane(value: string): Lane {
 }
 
 function normalizeStatus(value: string): BookStatus {
-  if (value === "Completed") return "Completed";
-  if (value === "Paused") return "Paused";
-  if (value === "In Progress") return "In Progress";
+  const v = value.toLowerCase();
+  if (v.includes("complete") || v.includes("finish")) return "Completed";
+  if (v.includes("pause") || v.includes("hold")) return "Paused";
+  if (v.includes("progress") || v.includes("active") || v.includes("started")) return "In Progress";
   return "Not Started";
 }
 
@@ -32,14 +33,19 @@ export async function fetchBooks(): Promise<Book[]> {
   const map = getPropertyMap(process.env.NOTION_PROPERTY_MAP);
   const pages: any[] = [];
   let cursor: string | undefined;
-  do {
-    const res: any = await client.databases.query({
-      database_id: NOTION_DATABASE_IDS.books,
-      start_cursor: cursor,
-    });
-    pages.push(...res.results);
-    cursor = res.next_cursor ?? undefined;
-  } while (cursor);
+  try {
+    do {
+      const res: any = await client.databases.query({
+        database_id: NOTION_DATABASE_IDS.books,
+        start_cursor: cursor,
+      });
+      pages.push(...res.results);
+      cursor = res.next_cursor ?? undefined;
+    } while (cursor);
+  } catch (err) {
+    console.error("Failed to fetch books from Notion:", (err as Error).message);
+    return devFixtureBooks;
+  }
 
   return pages.map((page) => {
     const title = String(getPageProperty(page, map.title) ?? "Untitled");
