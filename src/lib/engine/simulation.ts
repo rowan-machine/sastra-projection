@@ -31,10 +31,11 @@ function getQueueKey(b: Book): string {
   return `${b.lane}:${b.queueGroup ?? b.lane}`;
 }
 
-function getLaneQueues(books: Book[]): Record<string, QueueState> {
+function getLaneQueues(books: Book[], settings: ProjectionSettings): Record<string, QueueState> {
   const byLane: Record<string, Book[]> = {};
   for (const b of books) {
     if (!b.includeInProjections) continue;
+    if (b.series === "Biography replacement" && settings.biographyReplacementStrategy !== "next biography") continue;
     const key = getQueueKey(b);
     byLane[key] = byLane[key] || [];
     byLane[key].push(b);
@@ -162,8 +163,9 @@ function simulateInterval(
   end: Date,
   mode: "Current Pattern" | "Full Schedule",
   baseRates?: Record<string, Rate>,
+  sessions: ReadingSession[] = [],
 ): SimulationState {
-  const rates = baseRates ?? getAllRates(books, snapshots, settings, mode);
+  const rates = baseRates ?? getAllRates(books, snapshots, settings, mode, sessions);
   const positions: Record<string, number> = {};
   for (const b of books) positions[b.id] = b.currentPage;
 
@@ -173,7 +175,7 @@ function simulateInterval(
     books,
     positions,
     rates,
-    queues: getLaneQueues(books),
+    queues: getLaneQueues(books, settings),
     settings,
     mode,
     reviewRemaining: settings.bgReviewHours,
@@ -185,7 +187,7 @@ function simulateInterval(
 
   // Trigger initial events for any already-completed books
   for (const b of books) {
-    if (b.currentPage >= b.totalPages) {
+    if (b.includeInProjections && b.totalPages > 0 && b.currentPage >= b.totalPages) {
       markComplete(ctx, b, start.toISOString().slice(0, 10));
     }
   }
@@ -224,8 +226,9 @@ export function buildProjection(
   end: Date,
   mode: "Current Pattern" | "Full Schedule",
   baseRates?: Record<string, Rate>,
+  sessions: ReadingSession[] = [],
 ): Projection {
-  const sim = simulateInterval(books, snapshots, settings, start, end, mode, baseRates);
+  const sim = simulateInterval(books, snapshots, settings, start, end, mode, baseRates, sessions);
 
   const completed: any[] = [];
   const inProgress: any[] = [];
@@ -238,8 +241,8 @@ export function buildProjection(
     const endPage = Math.min(sim.bookPositions[b.id], b.totalPages);
     const startPct = Math.min(1, Math.max(0, startPage / b.totalPages)) * 100;
     const endPct = Math.min(1, Math.max(0, endPage / b.totalPages)) * 100;
-    const rate = sim.rates[b.id] ?? fallbackRate(b.lane, settings);
-    const variance = rate.confidence === "high" ? 0.08 : rate.confidence === "medium" ? 0.15 : 0.25;
+    const rate = sim.rates[b.id];
+    const variance = rate?.confidence === "high" ? 0.08 : rate?.confidence === "medium" ? 0.15 : 0.25;
     const low = Math.max(0, endPage * (1 - variance));
     const high = Math.min(b.totalPages, endPage * (1 + variance));
     const completedDate = sim.completed.includes(b.id) ? sim.completedDates[b.id] : undefined;
@@ -268,19 +271,34 @@ export function buildProjection(
   }
 
   const onDays = countOnDays(start, end, settings);
-  const restDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) - onDays;
+  const totalDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  const restDays = totalDays - onDays;
   const scheduledHoursByLane = sim.hoursByLane;
 
-  const ccBook = books.find((b) => b.lane === "Caitanya-caritāmṛta");
-  const ccPct = ccBook ? (sim.bookPositions[ccBook.id] / ccBook.totalPages) * 100 : 0;
+  const ccBooks = books.filter((b) => b.includeInProjections && b.lane === "Caitanya-caritāmṛta");
+  const ccTotal = ccBooks.reduce((sum, book) => sum + book.totalPages, 0);
+  const ccPosition = ccBooks.reduce((sum, book) => sum + Math.min(book.totalPages, sim.bookPositions[book.id]), 0);
+  const ccPct = ccTotal > 0 ? (ccPosition / ccTotal) * 100 : 0;
 
-  const sbBook = books.find((b) => b.lane === "Foundation" && b.title === "Śrīmad-Bhāgavatam");
-  const sbCanto = sbBook ? `page ${Math.round(sim.bookPositions[sbBook.id])} of ${sbBook.totalPages}` : "not started";
+  const sbBooks = books
+    .filter((b) => b.includeInProjections && b.lane === "Foundation" && /^Śrīmad-Bhāgavatam/i.test(b.title))
+    .sort((a, b) => (a.projectionOrder ?? 0) - (b.projectionOrder ?? 0));
+  const activeSb = sbBooks.find((book) => sim.bookPositions[book.id] < book.totalPages);
+  const sbCanto = activeSb
+    ? `${activeSb.title.replace(/^Śrīmad-Bhāgavatam\s*[—:-]?\s*/i, "")} — page ${Math.round(sim.bookPositions[activeSb.id])} of ${activeSb.totalPages}`
+    : sbBooks.length > 0 ? "complete" : "not started";
 
   const nodCompanions = completed.filter((p) => p.book.lane === "NOD and Companions").length;
-  const krishnaGarga = books.filter((b) => b.lane === "Kṛṣṇa/Garga").map((b) => `${b.title}: ${Math.round((sim.bookPositions[b.id] / b.totalPages) * 100)}%`).join("; ");
-  const bioDone = completed.filter((p) => p.book.lane === "Biography").length;
-  const bioStatus = `${bioDone} of ${books.filter((b) => b.lane === "Biography").length} biographies complete`;
+  const krishnaGargaBooks = books.filter((b) => b.includeInProjections && b.lane === "Kṛṣṇa/Garga");
+  const krishnaGargaVisible = krishnaGargaBooks.filter((b) => sim.bookPositions[b.id] > b.currentPage || b.currentPage > 0 || sim.completed.includes(b.id));
+  const krishnaGarga = (krishnaGargaVisible.length > 0 ? krishnaGargaVisible : krishnaGargaBooks.slice(0, 1))
+    .slice(-3)
+    .map((b) => `${b.title}: ${Math.round((sim.bookPositions[b.id] / b.totalPages) * 100)}%`)
+    .join("; ");
+  const biographyBooks = books.filter((b) => b.includeInProjections && b.lane === "Biography"
+    && (settings.biographyReplacementStrategy === "next biography" || b.series !== "Biography replacement"));
+  const bioDone = biographyBooks.filter((book) => sim.bookPositions[book.id] >= book.totalPages).length;
+  const bioStatus = `${bioDone} of ${biographyBooks.length} biographies complete`;
   const questPages = Math.round(
     books
       .filter((b) => b.lane === "Quest/History")
@@ -326,16 +344,17 @@ export function generateHorizons(
   snapshots: ProgressSnapshot[],
   settings: ProjectionSettings,
   mode: "Current Pattern" | "Full Schedule",
+  sessions: ReadingSession[] = [],
 ): { oneMonth: Projection; sixMonths: Projection; oneYear: Projection } {
   const start = getZonedDayStart(new Date(), settings.timeZone);
   const one = addMonths(start, 1);
   const six = addMonths(start, 6);
   const year = addMonths(start, 12);
 
-  const rates = getAllRates(books, snapshots, settings, mode);
+  const rates = getAllRates(books, snapshots, settings, mode, sessions);
   return {
-    oneMonth: buildProjection(books, snapshots, settings, start, one, mode, rates),
-    sixMonths: buildProjection(books, snapshots, settings, start, six, mode, rates),
-    oneYear: buildProjection(books, snapshots, settings, start, year, mode, rates),
+    oneMonth: buildProjection(books, snapshots, settings, start, one, mode, rates, sessions),
+    sixMonths: buildProjection(books, snapshots, settings, start, six, mode, rates, sessions),
+    oneYear: buildProjection(books, snapshots, settings, start, year, mode, rates, sessions),
   };
 }

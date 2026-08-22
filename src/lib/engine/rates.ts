@@ -1,6 +1,6 @@
 import { addDays } from "date-fns";
 import { fromZonedTime } from "date-fns-tz";
-import { Book, ConfidenceThresholds, Lane, ProjectionSettings, ProgressSnapshot, Rate } from "../types";
+import { Book, ConfidenceThresholds, Lane, ProjectionSettings, ProgressSnapshot, Rate, ReadingSession } from "../types";
 import { getScheduledHoursBetween } from "./schedule";
 
 function laneFallbackKey(lane: Lane): keyof ProjectionSettings["coldStartFallbacks"] | null {
@@ -57,7 +57,40 @@ function computeBookMetrics(
   book: Book,
   snapshots: ProgressSnapshot[],
   settings: ProjectionSettings,
+  sessions: ReadingSession[] = [],
 ): BookRateMetrics {
+  const sessionRows = sessions.filter((session) =>
+    session.bookId.replaceAll("-", "") === book.id.replaceAll("-", "")
+    && (session.pageDelta ?? 0) > 0
+    && session.minutes > 0);
+  if (sessionRows.length > 0) {
+    const dates = sessionRows.map((session) => session.date).filter(Boolean).sort();
+    const firstDate = dates[0] ?? "";
+    const lastDate = dates.at(-1) ?? "";
+    const positivePages = sessionRows.reduce((sum, session) => sum + Math.max(0, session.pageDelta ?? 0), 0);
+    const participatedOnHours = sessionRows.reduce((sum, session) => sum + session.minutes / 60, 0);
+    const scheduledHours = firstDate && lastDate
+      ? getScheduledHoursBetween(
+        fromZonedTime(`${firstDate}T00:00:00`, settings.timeZone),
+        fromZonedTime(`${lastDate}T00:00:00`, settings.timeZone),
+        book.lane,
+        settings,
+        false,
+      )
+      : 0;
+    const intervals = new Set(dates).size;
+    return {
+      positivePages,
+      totalOnHours: Math.max(participatedOnHours, scheduledHours),
+      participatedOnHours,
+      intervals,
+      positiveIntervals: intervals,
+      pageJumps: 0,
+      firstDate,
+      lastDate,
+    };
+  }
+
   const sorted = sortSnapshots(snapshots.filter((s) => s.bookId === book.id));
   let positivePages = 0;
   let totalOnHours = 0;
@@ -97,10 +130,10 @@ function computeBookMetrics(
   return { positivePages, totalOnHours, participatedOnHours, intervals, positiveIntervals, pageJumps, firstDate, lastDate };
 }
 
-function laneMetrics(lane: Lane, books: Book[], allSnapshots: ProgressSnapshot[], settings: ProjectionSettings): BookRateMetrics {
+function laneMetrics(lane: Lane, books: Book[], allSnapshots: ProgressSnapshot[], settings: ProjectionSettings, sessions: ReadingSession[]): BookRateMetrics {
   let m: BookRateMetrics = { positivePages: 0, totalOnHours: 0, participatedOnHours: 0, intervals: 0, positiveIntervals: 0, pageJumps: 0, firstDate: "", lastDate: "" };
   for (const b of books.filter((b) => b.lane === lane)) {
-    const bm = computeBookMetrics(b, allSnapshots, settings);
+    const bm = computeBookMetrics(b, allSnapshots, settings, sessions);
     m.positivePages += bm.positivePages;
     m.totalOnHours += bm.totalOnHours;
     m.participatedOnHours += bm.participatedOnHours;
@@ -157,10 +190,11 @@ export function getBookRate(
   snapshots: ProgressSnapshot[],
   settings: ProjectionSettings,
   mode: "Current Pattern" | "Full Schedule",
+  sessions: ReadingSession[] = [],
 ): Rate {
   const fb = fallbackRate(book.lane, settings);
-  const metrics = computeBookMetrics(book, snapshots, settings);
-  const lane = laneMetrics(book.lane, books, snapshots, settings);
+  const metrics = computeBookMetrics(book, snapshots, settings, sessions);
+  const lane = laneMetrics(book.lane, books, snapshots, settings, sessions);
 
   const isFull = mode === "Full Schedule";
   const hours = isFull ? metrics.participatedOnHours : metrics.totalOnHours;
@@ -202,10 +236,11 @@ export function getAllRates(
   snapshots: ProgressSnapshot[],
   settings: ProjectionSettings,
   mode: "Current Pattern" | "Full Schedule",
+  sessions: ReadingSession[] = [],
 ): Record<string, Rate> {
   const out: Record<string, Rate> = {};
   for (const b of books) {
-    out[b.id] = getBookRate(b, books, snapshots, settings, mode);
+    out[b.id] = getBookRate(b, books, snapshots, settings, mode, sessions);
   }
   return out;
 }

@@ -17,6 +17,7 @@ export async function fetchSessions(): Promise<ReadingSession[]> {
     do {
       const res: any = await client.databases.query({
         database_id: NOTION_DATABASE_IDS.sessions,
+        page_size: 100,
         start_cursor: cursor,
       });
       pages.push(...res.results);
@@ -28,9 +29,14 @@ export async function fetchSessions(): Promise<ReadingSession[]> {
   }
 
   return pages.map((page) => {
-    const pageStart = Number(getPageProperty(page, "Page start") ?? 0);
-    const pageEnd = Number(getPageProperty(page, "Page end") ?? 0);
-    const pageDelta = Number(getPageProperty(page, "Page delta") ?? 0) || (pageEnd - pageStart);
+    const numberFromLocation = (value: unknown): number => {
+      const direct = Number(value);
+      if (Number.isFinite(direct)) return direct;
+      return Number(String(value ?? "").match(/(?:page|p\.?\s*)\s*(\d+)/i)?.[1] ?? 0);
+    };
+    const pageStart = numberFromLocation(getPageProperty(page, "Page start"));
+    const pageEnd = numberFromLocation(getPageProperty(page, "Page end"));
+    const pageDelta = Number(getPageProperty(page, "Page delta") ?? 0) || Math.max(0, pageEnd - pageStart);
     const typeVal = String(getPageProperty(page, "Session type") ?? "").toLowerCase();
 
     return {
@@ -40,7 +46,7 @@ export async function fetchSessions(): Promise<ReadingSession[]> {
       date: String(getPageProperty(page, "Date") ?? ""),
       minutes: Number(getPageProperty(page, "Timer minutes") ?? 0),
       pageStart,
-      pageEnd: pageEnd || pageStart + pageDelta,
+      pageEnd: pageEnd || undefined,
       pageDelta,
       completed: Boolean(getPageProperty(page, "Session completed") ?? false),
       type: typeVal === "timer" ? "timer" : "manual",

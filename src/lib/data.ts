@@ -1,5 +1,5 @@
 import { Book, ProgressSnapshot, ProjectionSettings, ReadingSession } from "./types";
-import { fetchBooks, normalizeLane } from "./notion/books";
+import { fetchBooks } from "./notion/books";
 import { fetchSettings } from "./notion/settings";
 import { fetchSessions } from "./notion/sessions";
 import { getTodayDate } from "./engine/cycle";
@@ -7,6 +7,7 @@ import { getTodayDate } from "./engine/cycle";
 export interface DashboardData {
   books: Book[];
   snapshots: ProgressSnapshot[];
+  sessions: ReadingSession[];
   settings: ProjectionSettings;
   syncStatus: string;
   dataHealth: string[];
@@ -16,7 +17,7 @@ export interface DashboardData {
 function checkDataHealth(books: Book[]): string[] {
   const warnings: string[] = [];
   const orders = new Set<string>();
-  for (const b of books) {
+  for (const b of books.filter((book) => book.includeInProjections)) {
     if (!b.totalPages) warnings.push(`${b.title}: missing total pages`);
     if (b.currentPage > b.totalPages) warnings.push(`${b.title}: current page exceeds total`);
     if (b.currentPage < 0) warnings.push(`${b.title}: invalid current page`);
@@ -32,18 +33,11 @@ function checkDataHealth(books: Book[]): string[] {
   return warnings;
 }
 
-function augmentBookLanes(books: Book[], sessions: ReadingSession[]) {
-  const votes: Record<string, Record<string, number>> = {};
-  for (const s of sessions) {
-    if (!s.lane) continue;
-    votes[s.bookId] = votes[s.bookId] || {};
-    votes[s.bookId][s.lane] = (votes[s.bookId][s.lane] || 0) + s.minutes;
-  }
-  for (const b of books) {
-    if (b.lane === "Quest/History" && votes[b.id]) {
-      const top = Object.keys(votes[b.id]).sort((a, c) => votes[b.id][c] - votes[b.id][a])[0];
-      b.lane = normalizeLane(top);
-    }
+function alignSessionLanes(books: Book[], sessions: ReadingSession[]) {
+  const bookById = new Map(books.map((book) => [book.id.replaceAll("-", ""), book]));
+  for (const session of sessions) {
+    const book = bookById.get(session.bookId.replaceAll("-", ""));
+    if (book) session.lane = book.lane;
   }
 }
 
@@ -106,13 +100,14 @@ function sessionsToProgressSnapshots(
 export async function getDashboardData(): Promise<DashboardData> {
   const [books, settings] = await Promise.all([fetchBooks(), fetchSettings()]);
   const sessions = await fetchSessions();
-  augmentBookLanes(books, sessions);
+  alignSessionLanes(books, sessions);
   const snapshots = sessionsToProgressSnapshots(sessions, books, settings);
   const asOf = new Date().toISOString();
 
   return {
     books,
     snapshots,
+    sessions,
     settings,
     syncStatus: "read-only",
     dataHealth: checkDataHealth(books),

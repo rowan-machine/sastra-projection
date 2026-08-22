@@ -14,6 +14,7 @@ export interface Book {
   status: BookStatus;
   currentPage: number;
   totalPages: number;
+  totalPagesSource?: "notion" | "projection estimate";
   lane: Lane;
   queueGroup?: string;
   projectionOrder?: number;

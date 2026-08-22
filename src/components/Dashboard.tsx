@@ -51,7 +51,7 @@ export function Dashboard({
   const [bio, setBio] = useState<string>(initialBio);
   const [startDate, setStartDate] = useState<string>(getTodayDate(initialData.settings.timeZone));
   const [projections, setProjections] = useState<{ oneMonth: Projection; sixMonths: Projection; oneYear: Projection }>(() =>
-    generateHorizons(initialData.books, initialData.snapshots, initialData.settings, initialMode)
+    generateHorizons(initialData.books, initialData.snapshots, initialData.settings, initialMode, initialData.sessions)
   );
 
   const currentCycle = useMemo(() => {
@@ -65,7 +65,7 @@ export function Dashboard({
   }, [initialData.settings]);
 
   const confidence = useMemo(() => {
-    const rates = getAllRates(initialData.books, initialData.snapshots, initialData.settings, mode);
+    const rates = getAllRates(initialData.books, initialData.snapshots, initialData.settings, mode, initialData.sessions);
     const low = Object.values(rates).filter((r) => r.confidence === "low").length;
     const high = Object.values(rates).filter((r) => r.confidence === "high").length;
     if (low) return "Low confidence: some rates still on fallback";
@@ -79,7 +79,7 @@ export function Dashboard({
       weekendStrategy: weekend as any,
       biographyReplacementStrategy: bio as any,
     };
-    setProjections(generateHorizons(initialData.books, initialData.snapshots, settings, mode));
+    setProjections(generateHorizons(initialData.books, initialData.snapshots, settings, mode, initialData.sessions));
   }, [mode, weekend, bio, initialData]);
 
   const handlePrint = () => {
@@ -144,7 +144,7 @@ export function Dashboard({
 
       <section className="mb-8 no-print">
         <h2 className="text-xl font-semibold mb-4">Pace and History</h2>
-        <PacePanel books={initialData.books} snapshots={initialData.snapshots} settings={initialData.settings} mode={mode} />
+        <PacePanel books={initialData.books} snapshots={initialData.snapshots} sessions={initialData.sessions} settings={initialData.settings} mode={mode} />
       </section>
 
       <section className="print-only print-view">
@@ -210,8 +210,8 @@ function ProjectionCard({ title, projection }: { title: string; projection: Proj
   );
 }
 
-function PacePanel({ books, snapshots, settings, mode }: { books: Book[]; snapshots: any[]; settings: any; mode: any }) {
-  const rates = useMemo(() => getAllRates(books, snapshots, settings, mode), [books, snapshots, settings, mode]);
+function PacePanel({ books, snapshots, sessions, settings, mode }: { books: Book[]; snapshots: any[]; sessions: any[]; settings: any; mode: any }) {
+  const rates = useMemo(() => getAllRates(books, snapshots, settings, mode, sessions), [books, snapshots, sessions, settings, mode]);
   return (
     <div className="bg-white p-5 rounded-lg shadow border border-stone-200 overflow-x-auto">
       <table className="min-w-full text-sm">
